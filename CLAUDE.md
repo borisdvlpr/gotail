@@ -24,7 +24,7 @@ go test ./internal/input -run TestValidateTags -v
 go test ./cmd -run TestSetup_Success -v
 ```
 
-CI (`.github/actions/test/action.yaml`) runs on ubuntu/windows/macos and checks, in order: `go build -v ./...`, `gofmt -d ./`, `go vet ./...`, `go test -v -coverprofile=coverage.txt -covermode=atomic ./...`. Run `gofmt` and `go vet` locally before pushing.
+CI (`.github/actions/test/action.yaml`) runs on ubuntu/windows/macos and checks, in order: `go build -v ./...`, `gofmt -d ./`, `go vet ./...`, `go test -v -coverpkg=./... -coverprofile=coverage.txt -covermode=atomic ./...`. Run `gofmt` and `go vet` locally before pushing.
 
 Run without building: `go run main.go setup [--file config.yaml]` (requires root/Administrator; on Unix it re-execs itself via `sudo`).
 
