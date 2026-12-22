@@ -1,4 +1,5 @@
-package format
+// Package cloudinit edits cloud-init user-data files.
+package cloudinit
 
 import (
 	"errors"
@@ -9,12 +10,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// BuildRunCmd renders args as a YAML flow sequence with each element
+// buildRunCmd renders args as a YAML flow sequence with each element
 // double-quoted, e.g. ["tailscale", "up", "--advertise-routes=10.0.0.0/24,10.0.1.0/24"].
 // Quoting is required: cloud-init parses runcmd entries as YAML, so an unquoted
 // element containing a comma (multiple subnets) would be split into separate
 // arguments by the YAML parser.
-func BuildRunCmd(args []string) string {
+func buildRunCmd(args []string) string {
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		esc := strings.ReplaceAll(a, `\`, `\\`)
@@ -40,33 +41,33 @@ func AddRunCmds(userData []byte, cmds [][]string) ([]byte, error) {
 	}
 
 	lines := strings.SplitAfter(string(userData), "\n")
-	end, header, indent := len(lines), "\nruncmd:\n", "  "
 
 	start := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "runcmd:") })
-	if start >= 0 {
-		end, header = blockEnd(lines, start), ""
-		if !strings.HasSuffix(lines[end-1], "\n") {
-			header = "\n"
-		}
+	if start < 0 {
+		start = len(lines)
+		lines = append(lines, "\nruncmd:\n")
+	}
 
-		if m := listIndent.FindStringSubmatch(strings.Join(lines[start:end], "")); m != nil {
-			indent = m[1]
-		}
+	end := blockEnd(lines, start)
+	if !strings.HasSuffix(lines[end-1], "\n") {
+		lines[end-1] += "\n"
+	}
+
+	indent := "  "
+	if m := listIndent.FindStringSubmatch(strings.Join(lines[start:end], "")); m != nil {
+		indent = m[1]
 	}
 
 	var b strings.Builder
-	b.WriteString(header)
-
 	for _, c := range cmds {
 		b.WriteString(indent)
 		b.WriteString("- ")
-		b.WriteString(BuildRunCmd(c))
+		b.WriteString(buildRunCmd(c))
 		b.WriteByte('\n')
 	}
 
-	added := b.String()
-
-	merged := []byte(strings.Join(slices.Insert(lines, end, added), ""))
+	lines = slices.Insert(lines, end, b.String())
+	merged := []byte(strings.Join(lines, ""))
 
 	after, err := countRunCmds(merged)
 	if err != nil || after != before+len(cmds) {

@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"fmt"
 
+	"github.com/borisdvlpr/gotail/internal/cloudinit"
 	"github.com/borisdvlpr/gotail/internal/config"
 	ierror "github.com/borisdvlpr/gotail/internal/error"
 	"github.com/borisdvlpr/gotail/internal/file"
-	"github.com/borisdvlpr/gotail/internal/format"
 	"github.com/borisdvlpr/gotail/internal/input"
 	"github.com/borisdvlpr/gotail/internal/system"
 	"github.com/spf13/afero"
@@ -158,7 +158,7 @@ func NewSetupCmd(deps SetupCommand) *cobra.Command {
 				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
 			}
 
-			userData, err = format.AddRunCmds(userData, runcmds)
+			userData, err = cloudinit.AddRunCmds(userData, runcmds)
 			if err != nil {
 				status := fmt.Sprintf("invalid user-data file: %s", err)
 				return ierror.StatusError{Status: status, StatusCode: 65} // EX_DATAERR

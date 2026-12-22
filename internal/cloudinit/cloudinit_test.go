@@ -1,4 +1,4 @@
-package format
+package cloudinit
 
 import (
 	"reflect"
@@ -64,10 +64,10 @@ func TestBuildRunCmd(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		output := BuildRunCmd(tc.input)
+		output := buildRunCmd(tc.input)
 
 		if output != tc.expected {
-			t.Errorf("%v: BuildRunCmd(%q) = %q, expected %q", tc.id, tc.input, output, tc.expected)
+			t.Errorf("%v: buildRunCmd(%q) = %q, expected %q", tc.id, tc.input, output, tc.expected)
 		}
 	}
 }
@@ -85,7 +85,7 @@ func TestBuildRunCmd_RoundTrip(t *testing.T) {
 	}
 
 	for i, args := range inputs {
-		out := BuildRunCmd(args)
+		out := buildRunCmd(args)
 
 		var parsed []string
 		if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
