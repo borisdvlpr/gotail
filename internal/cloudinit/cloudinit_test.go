@@ -100,10 +100,11 @@ func TestBuildRunCmd_RoundTrip(t *testing.T) {
 }
 
 type AddRunCmdsTestCase struct {
-	id       string
-	userData string
-	expected string
-	existing []any // commands expected before the new ones
+	id            string
+	userData      string
+	expected      string
+	existing      []any
+	expectedError string
 }
 
 func TestAddRunCmds(t *testing.T) {
@@ -210,41 +211,6 @@ func TestAddRunCmds(t *testing.T) {
 			expected: "#cloud-config\r\nruncmd:\r\n  - ls\r\n  - |\r\n    a\r\n    b\r\n" + indented + "\r\n# c\r\nhostname: pi\r\n",
 			existing: []any{"ls", "a\nb\n"},
 		},
-	}
-
-	for _, tc := range testCases {
-		output, err := AddRunCmds([]byte(tc.userData), cmds)
-		if err != nil {
-			t.Errorf("%v: AddRunCmds() returned error %v, expected no error", tc.id, err)
-			continue
-		}
-
-		if string(output) != tc.expected {
-			t.Errorf("%v: AddRunCmds() returned\n%s\nexpected\n%s", tc.id, output, tc.expected)
-		}
-
-		// Decoding into a map fails on duplicate keys, so this also asserts
-		// that there is a single runcmd block.
-		var parsed map[string]any
-		if err := yaml.Unmarshal(output, &parsed); err != nil {
-			t.Errorf("%v: AddRunCmds() returned invalid YAML: %v\n%s", tc.id, err, output)
-			continue
-		}
-
-		if want := append(tc.existing, added...); !reflect.DeepEqual(parsed["runcmd"], want) {
-			t.Errorf("%v: AddRunCmds() result has commands %v, expected %v", tc.id, parsed["runcmd"], want)
-		}
-	}
-}
-
-type AddRunCmdsFailTestCase struct {
-	id            string
-	userData      string
-	expectedError string
-}
-
-func TestAddRunCmds_Fail(t *testing.T) {
-	testCases := []AddRunCmdsFailTestCase{
 		{
 			id:            "invalid_yaml",
 			userData:      "runcmd: [s3cret\n",
@@ -319,18 +285,42 @@ func TestAddRunCmds_Fail(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		output, err := AddRunCmds([]byte(tc.userData), [][]string{{"new"}})
+		output, err := AddRunCmds([]byte(tc.userData), cmds)
 
-		if err == nil || !strings.Contains(err.Error(), tc.expectedError) {
-			t.Errorf("%v: AddRunCmds() returned error %v, expected error containing %q", tc.id, err, tc.expectedError)
+		if tc.expectedError != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.expectedError) {
+				t.Errorf("%v: AddRunCmds() returned error %v, expected error containing %q", tc.id, err, tc.expectedError)
+			}
+
+			if err != nil && strings.Contains(err.Error(), "s3cret") {
+				t.Errorf("%v: AddRunCmds() returned error %q, expected no file contents in it", tc.id, err)
+			}
+
+			if output != nil {
+				t.Errorf("%v: AddRunCmds() returned output %q, expected none", tc.id, output)
+			}
+
+			continue
 		}
 
-		if err != nil && strings.Contains(err.Error(), "s3cret") {
-			t.Errorf("%v: AddRunCmds() returned error %q, expected no file contents in it", tc.id, err)
+		if err != nil {
+			t.Errorf("%v: AddRunCmds() returned error %v, expected no error", tc.id, err)
+			continue
 		}
 
-		if output != nil {
-			t.Errorf("%v: AddRunCmds() returned output %q, expected none", tc.id, output)
+		if string(output) != tc.expected {
+			t.Errorf("%v: AddRunCmds() returned\n%s\nexpected\n%s", tc.id, output, tc.expected)
+		}
+
+		// Decoding into a map fails on duplicate keys, so this also asserts that there is a single runcmd block.
+		var parsed map[string]any
+		if err := yaml.Unmarshal(output, &parsed); err != nil {
+			t.Errorf("%v: AddRunCmds() returned invalid YAML: %v\n%s", tc.id, err, output)
+			continue
+		}
+
+		if want := append(tc.existing, added...); !reflect.DeepEqual(parsed["runcmd"], want) {
+			t.Errorf("%v: AddRunCmds() result has commands %v, expected %v", tc.id, parsed["runcmd"], want)
 		}
 	}
 }
