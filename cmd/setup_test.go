@@ -621,3 +621,110 @@ func TestSetup_Fail_InvalidConfig(t *testing.T) {
 		}
 	}
 }
+
+type SetupRunCmdMergeTestCase struct {
+	id             string
+	userData       string
+	expectedPrefix string
+	expectedSuffix string
+}
+
+func TestSetup_SingleRunCmdBlock(t *testing.T) {
+	testCases := []SetupRunCmdMergeTestCase{
+		{
+			id:             "existing_block",
+			userData:       "#cloud-config\n\nruncmd:\n  - echo first\n  - [echo, second]\n\n# locale\nlocale: en_US.UTF-8\n",
+			expectedPrefix: "#cloud-config\n\nruncmd:\n  - echo first\n  - [echo, second]\n  - [\"sh\", \"-c\", \"curl",
+			expectedSuffix: "\"--authkey=tskey_1234\"]\n\n# locale\nlocale: en_US.UTF-8\n",
+		},
+		{
+			id:             "no_block",
+			userData:       "#cloud-config\nlocale: en_US.UTF-8\n",
+			expectedPrefix: "#cloud-config\nlocale: en_US.UTF-8\n\nruncmd:\n  - [\"sh\", \"-c\", \"curl",
+			expectedSuffix: "\"--authkey=tskey_1234\"]\n",
+		},
+	}
+
+	for _, tc := range testCases {
+		mockFS := afero.NewMemMapFs()
+
+		configFile := "/tmp/config.yaml"
+		_ = afero.WriteFile(mockFS, configFile, []byte("exit_node: n\nsubnet_router: n\nhostname: raspberrypi\nauth_key: tskey_1234"), 0644)
+
+		userDataPath := "/mnt/sdcard/user-data"
+		_ = mockFS.MkdirAll("/mnt/sdcard", 0755)
+		_ = afero.WriteFile(mockFS, userDataPath, []byte(tc.userData), 0644)
+
+		setupDeps := SetupCommand{
+			Fsys:        mockFS,
+			RootChecker: MockRootChecker{ShouldError: false},
+			SystemSearcher: &file.SystemSearcher{
+				Fsys:     mockFS,
+				Searcher: &MockSearcher{},
+			},
+		}
+
+		setupCmd := NewSetupCmd(setupDeps)
+
+		var buf bytes.Buffer
+		setupCmd.SetOut(&buf)
+		setupCmd.SetErr(&buf)
+		setupCmd.SetArgs([]string{"--file", configFile})
+
+		if err := setupCmd.Execute(); err != nil {
+			t.Errorf("%v: Execute() returned error %v, expected no error", tc.id, err)
+			continue
+		}
+
+		contentBytes, _ := afero.ReadFile(mockFS, userDataPath)
+		content := string(contentBytes)
+
+		if got := strings.Count(content, "runcmd:"); got != 1 {
+			t.Errorf("%v: Expected exactly one runcmd block, found %d in:\n%s", tc.id, got, content)
+		}
+
+		if !strings.HasPrefix(content, tc.expectedPrefix) || !strings.HasSuffix(content, tc.expectedSuffix) {
+			t.Errorf("%v: Expected user-data to start with\n%s\nand end with\n%s\ngot:\n%s", tc.id, tc.expectedPrefix, tc.expectedSuffix, content)
+		}
+	}
+}
+
+func TestSetup_Fail_UnmergeableUserData(t *testing.T) {
+	mockFS := afero.NewMemMapFs()
+
+	configFile := "/tmp/config.yaml"
+	_ = afero.WriteFile(mockFS, configFile, []byte("exit_node: n\nsubnet_router: n\nhostname: raspberrypi\nauth_key: tskey_1234"), 0644)
+
+	userData := "#cloud-config\nruncmd:\n  - echo first\n\nruncmd:\n  - echo second\n"
+	userDataPath := "/mnt/sdcard/user-data"
+	_ = mockFS.MkdirAll("/mnt/sdcard", 0755)
+	_ = afero.WriteFile(mockFS, userDataPath, []byte(userData), 0644)
+
+	setupDeps := SetupCommand{
+		Fsys:        mockFS,
+		RootChecker: MockRootChecker{ShouldError: false},
+		SystemSearcher: &file.SystemSearcher{
+			Fsys:     mockFS,
+			Searcher: &MockSearcher{},
+		},
+	}
+
+	setupCmd := NewSetupCmd(setupDeps)
+
+	var buf bytes.Buffer
+	setupCmd.SetOut(&buf)
+	setupCmd.SetErr(&buf)
+	setupCmd.SetArgs([]string{"--file", configFile})
+
+	err := setupCmd.Execute()
+
+	var statusErr ierror.StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != 65 || !strings.HasPrefix(statusErr.Status, "invalid user-data file: ") {
+		t.Errorf("Execute() returned %v, expected StatusError with code 65 prefixed %q", err, "invalid user-data file: ")
+	}
+
+	contentBytes, _ := afero.ReadFile(mockFS, userDataPath)
+	if content := string(contentBytes); content != userData {
+		t.Errorf("Expected user-data to be left unchanged, got:\n%s", content)
+	}
+}
