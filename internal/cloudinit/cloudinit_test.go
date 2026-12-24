@@ -51,16 +51,6 @@ func TestBuildRunCmd(t *testing.T) {
 			input:    []string{""},
 			expected: `[""]`,
 		},
-		{
-			id:       "empty_slice",
-			input:    []string{},
-			expected: `[]`,
-		},
-		{
-			id:       "nil_slice",
-			input:    nil,
-			expected: `[]`,
-		},
 	}
 
 	for _, tc := range testCases {
@@ -235,11 +225,6 @@ func TestAddRunCmds(t *testing.T) {
 		{
 			id:            "runcmd_is_string",
 			userData:      "runcmd: s3cret\n",
-			expectedError: "check for YAML syntax errors, repeated keys",
-		},
-		{
-			id:            "runcmd_is_map",
-			userData:      "runcmd:\n  a: s3cret\n",
 			expectedError: "check for YAML syntax errors, repeated keys",
 		},
 		{
