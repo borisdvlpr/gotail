@@ -23,7 +23,7 @@ This is a standing request to use them. You don't need to be asked each time.
 
 Run agents that edit files one at a time, since they share the working tree.
 
-Handle questions, investigation and trivial edits (a typo, a one-line change) directly.
+Handle questions, investigation and small changes (one file, about 30 lines or fewer) directly, without subagents.
 
 Subagents don't see the conversation. Each handoff contains:
 
