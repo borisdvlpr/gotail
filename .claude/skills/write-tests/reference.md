@@ -36,7 +36,7 @@ func TestValidateSubnets(t *testing.T) {
 }
 ```
 
-When the function also returns a value, use the three-branch check (`config_test.go`):
+When the function returns only an error, some tests write the check out in three branches (`config_test.go`):
 
 ```go
 if tc.expectedError == nil && err != nil {
@@ -147,24 +147,21 @@ func TestSetup_SubnetsNormalized(t *testing.T) {
 
 To check which stream output goes to, don't call `SetOut`/`SetErr`. Wrap the call in `captureOutput(t, func() { err = cmd.Execute() })` instead, which returns `(stdout, stderr)`.
 
-## Reading from stdin
+## Feeding input to prompts
 
-From `internal/input/input_test.go`. Swap `os.Stdin` for a pipe and restore it with `defer`.
+From `internal/input/input_test.go`. `PromptUser` takes a `*bufio.Reader`, so give it an in-memory one.
 
 ```go
-defaultStdin := os.Stdin
-defer func() { os.Stdin = defaultStdin }()
-
 for _, tc := range testCases {
-	r, w, _ := os.Pipe()
-	os.Stdin = r
+	reader := bufio.NewReader(strings.NewReader(tc.input))
 
-	go func() {
-		_, _ = w.WriteString(tc.input)
-		_ = w.Close()
-	}()
-
-	answer, err := PromptUser(tc.id, tc.allowedInputs)
+	answer, err := PromptUser(reader, tc.id, tc.allowedInputs)
 	// ...
 }
+```
+
+For a command, pass the answers with `SetIn`, one per line (`TestSetup_Interactive` in `cmd/setup_test.go`):
+
+```go
+setupCmd.SetIn(strings.NewReader("n\nn\nraspberrypi\n\ntskey_1234\n"))
 ```
