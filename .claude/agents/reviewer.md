@@ -31,7 +31,7 @@ Skip style preferences and problems that were there before the change, unless th
 
 ## Limits
 
-- Don't commit, push, stash, or check out or switch branches.
+- Use git only to read: `status`, `diff`, `log`, `show`, `ls-files`.
 - Don't run `gotail setup` or `go run main.go setup`: it re-executes under `sudo` and writes to real mounted drives.
 
 ## Report

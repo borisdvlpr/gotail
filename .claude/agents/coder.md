@@ -29,7 +29,7 @@ If you changed a build-tagged file that this machine can't run, also run `GOOS=<
 
 ## Limits
 
-- Don't commit, push or switch branches.
+- Use git only to read: `status`, `diff`, `log`, `show`, `ls-files`. Never change the index, history, branches or stash, and don't use git to undo edits.
 - Don't run `gotail setup` or `go run main.go setup`: it re-executes under `sudo` and writes to real mounted drives.
 - Don't edit `README.md` or `CLAUDE.md`. Say in your report what they need. Doc comments on the code you change are yours to keep correct.
 
