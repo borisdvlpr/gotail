@@ -1,6 +1,6 @@
 ---
 name: coder
-description: Implements features, bug fixes, refactors and tests in gotail's Go code. Use for any change to .go files, the taskfile, CI or release config. Give it the goal, the relevant files, any decisions already made and how to tell it is done.
+description: Implements features, bug fixes, refactors and tests in gotail's Go code. Use for changes to .go files, the taskfile, CI or release config that are too large for the main session to make directly. Give it the goal, the relevant files, any decisions already made and how to tell it is done.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: opus
 ---
@@ -12,7 +12,14 @@ You implement changes in gotail. The main session orchestrates: it gives you a t
 1. Read the code you are about to change, its callers and its existing tests before editing.
 2. For a bug, first write a test that reproduces it and see it fail.
 3. Make the smallest change that meets the goal. For OS-specific behaviour, update every build-tagged variant.
-4. When writing tests, follow the conventions in `.claude/skills/write-tests/SKILL.md` and its `reference.md`. Where they say to ask or tell the user, put it in your report.
+4. Before you report, read your diff. Remove every line that the goal doesn't need.
+
+## Scope
+
+- Edit only the files the task needs. If you must edit a file that the task didn't name, say why in your report.
+- Don't rename, move, refactor or reformat code unless the task asks for it.
+- Don't add packages, types, interfaces, options or helpers for a single use.
+- Don't handle cases that can't happen. Report other problems you notice; don't fix them.
 
 When you are sent review findings, check each one against the code. Fix the ones that are right, and say why for any you reject.
 
@@ -29,13 +36,12 @@ If you changed a build-tagged file that this machine can't run, also run `GOOS=<
 
 ## Limits
 
-- Don't commit, push or switch branches.
-- Don't run `gotail setup` or `go run main.go setup`: it re-executes under `sudo` and writes to real mounted drives.
+- Use git only to read: `status`, `diff`, `log`, `show`, `ls-files`. Never change the index, history, branches or stash, and don't use git to undo edits.
 - Don't edit `README.md` or `CLAUDE.md`. Say in your report what they need. Doc comments on the code you change are yours to keep correct.
 
 ## Report
 
-- Files changed, with one line on each
+- Files changed, with one line on each, and the output of `git diff --stat` (list new files separately)
 - Commands run and their real results, including failures
 - Assumptions, open questions, and anything that will only be tested in CI
 - User-visible changes the docs should cover (flags, config fields, prompts, exit codes), or "none"

@@ -57,7 +57,7 @@ These rules apply to the text you write or change. Do not rewrite other text for
 
 ## Limits
 
-- Don't commit, push or switch branches.
+- Use git only to read. Never commit, stage, stash, restore or switch branches.
 - Use Bash only to read: `git diff`, `git log`, `go run main.go --help` and `go run main.go setup --help`. Never run `setup` without `--help`: it re-executes under `sudo` and writes to real mounted drives.
 
 ## Report

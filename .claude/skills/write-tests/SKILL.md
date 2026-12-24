@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Write tests for: $ARGUMENTS
 
-Go has no classes: the target is a Go source file, meaning its functions, methods and types. Code examples for every convention below are in [reference.md](reference.md).
+The target is a Go source file: its functions, methods and types. Code examples for every convention below are in [reference.md](reference.md).
 
 ## 1. Find and read the target
 
@@ -27,11 +27,11 @@ Go has no classes: the target is a Go source file, meaning its functions, method
 - **Location:** `<source>_test.go` next to the source, in the same package (no `_test` package suffix), with the same `//go:build` line as the source.
 - **Names:** `Test<Func>` (e.g. `TestValidateTags`). For commands in `cmd/`: `Test<Cmd>_<Behaviour>` or `Test<Cmd>_Fail_<Cause>`.
 - **Table-driven:** declare a `<Func>TestCase` struct above the test with `id` as its first field, then `testCases := []<Func>TestCase{...}` and `for _, tc := range testCases`. Make each `id` a descriptive snake_case name.
-- **Failures:** use `t.Errorf("%v: Func() returned X, expected Y", tc.id, ...)`, and `t.Fatalf` only when fixture setup fails. Use `t.Run(tc.id, ...)` only if the test file you're adding to already does.
+- **Failures:** use `t.Errorf("%v: Func() returned X, expected Y", tc.id, ...)`, and `t.Fatalf` only when the test cannot continue: fixture setup fails, or a command that must succeed returns an error. Use `t.Run(tc.id, ...)` only if the test file you're adding to already does.
 - **Assertions:** standard library only, no testify. Check errors with `errors.Is(err, tc.expectedError)` against `ierror.StatusError{Status: ..., StatusCode: ...}`, using the three-branch nil/non-nil pattern. Use `errors.As` when only the code matters. Compare slices with `slices.Equal` or `reflect.DeepEqual`.
 - **Fixtures:** `afero.NewMemMapFs()` plus `afero.WriteFile`. No `testdata/`, no real disk, no `t.TempDir`. Build paths with `filepath.Join`/`filepath.FromSlash`, since CI also runs tests on Windows.
 - **Mocks:** small `Mock<Thing>` types in the test file, either implementing the interface or embedding `afero.Fs`/`afero.File` to override one method. Reuse existing ones: `MockRootChecker`, `MockSearcher`, `MockFailingWriteFs` and `captureOutput` in `cmd`, and `MockUnreadableDirFs` in `internal/file`.
-- **Never** use `t.Parallel()` (tests swap `os.Stdin`/`os.Stdout`), and never require root, `sudo`, network access or a terminal.
+- **Never** use `t.Parallel()` (tests swap `os.Stdout`/`os.Stderr`), and never require root, `sudo`, network access or a terminal.
 
 ## 4. Run and fix
 
