@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"fmt"
+	"io"
 
 	"github.com/borisdvlpr/gotail/internal/cloudinit"
 	"github.com/borisdvlpr/gotail/internal/config"
@@ -152,7 +153,14 @@ func NewSetupCmd(deps SetupCommand) *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout(), "Adding Tailscale to 'user-data' file.")
 
-			userData, err := afero.ReadFile(deps.Fsys, filePath)
+			userDataFile, err := file.OpenUserData(deps.Fsys, filePath)
+			if err != nil {
+				status := fmt.Sprintf("cannot open user-data file: %s", err)
+				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
+			}
+			defer userDataFile.Close()
+
+			userData, err := io.ReadAll(userDataFile)
 			if err != nil {
 				status := fmt.Sprintf("cannot read user-data file: %s", err)
 				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
@@ -164,7 +172,12 @@ func NewSetupCmd(deps SetupCommand) *cobra.Command {
 				return ierror.StatusError{Status: status, StatusCode: 65} // EX_DATAERR
 			}
 
-			if err = afero.WriteFile(deps.Fsys, filePath, userData, 0644); err != nil {
+			// AddRunCmds only adds text, so this overwrites all of the old content.
+			_, err = userDataFile.WriteAt(userData, 0)
+			if err == nil {
+				err = userDataFile.Close()
+			}
+			if err != nil {
 				status := fmt.Sprintf("cannot write to user-data file: %s", err)
 				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
 			}
