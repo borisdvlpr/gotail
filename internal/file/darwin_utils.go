@@ -4,9 +4,14 @@ package file
 
 import (
 	"context"
+	"syscall"
 
 	"github.com/spf13/afero"
 )
+
+// openFlags are added when opening user-data: O_NOFOLLOW refuses a symlink, and
+// O_NONBLOCK keeps a special file, such as a serial device, from blocking the open.
+const openFlags = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 
 // DarwinSearcher implements DriveSearcher for macOS by walking /Volumes,
 // where the OS automatically mounts removable media such as SD cards.

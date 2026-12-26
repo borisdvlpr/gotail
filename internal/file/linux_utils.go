@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/spf13/afero"
 )
@@ -19,6 +20,10 @@ var (
 	validMountPrefixes = []string{"/run/media", "/media", "/mnt"}
 	pathRegexp         = regexp.MustCompile(`^/[^\x00-\x1f\x7f]*$`)
 )
+
+// openFlags are added when opening user-data: O_NOFOLLOW refuses a symlink, and
+// O_NONBLOCK keeps a special file, such as a serial device, from blocking the open.
+const openFlags = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 
 // BlockDevices is the representation of the block devices on a Linux
 // system as returned by the `lsblk` command, containing information about each block device.

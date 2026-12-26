@@ -21,6 +21,10 @@ const (
 	driveTypeFixed     = uint32(3)
 )
 
+// openFlags is empty on Windows, as the FAT-family drives searched here have no
+// symlinks or FIFOs.
+const openFlags = 0
+
 // WinDrive represents a single logical drive on a Windows system, identified
 // by its root path (e.g. "D:\"), classified by its Windows drive type constant,
 // and tagged with the volume's filesystem name (e.g. "FAT32", "NTFS"). The
