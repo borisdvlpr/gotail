@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -333,8 +334,30 @@ type mockFailingWriteFile struct {
 	afero.File
 }
 
-func (mockFailingWriteFile) Write([]byte) (int, error) {
+func (mockFailingWriteFile) WriteAt([]byte, int64) (int, error) {
 	return 0, errors.New("input/output error")
+}
+
+// MockFailingCloseFs wraps an afero.Fs so that every file opened through
+// OpenFile fails to close, simulating a write error that is reported late.
+type MockFailingCloseFs struct {
+	afero.Fs
+}
+
+func (m MockFailingCloseFs) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
+	f, err := m.Fs.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+	return mockFailingCloseFile{f}, nil
+}
+
+type mockFailingCloseFile struct {
+	afero.File
+}
+
+func (mockFailingCloseFile) Close() error {
+	return errors.New("input/output error")
 }
 
 type SetupIOErrorTestCase struct {
@@ -371,6 +394,12 @@ func TestSetup_IOErrorExitCodes(t *testing.T) {
 			id:           "user_data_write_fails",
 			config:       validConfig,
 			wrapFs:       func(fs afero.Fs) afero.Fs { return MockFailingWriteFs{fs} },
+			expectedCode: 74, // EX_IOERR
+		},
+		{
+			id:           "user_data_close_fails",
+			config:       validConfig,
+			wrapFs:       func(fs afero.Fs) afero.Fs { return MockFailingCloseFs{fs} },
 			expectedCode: 74, // EX_IOERR
 		},
 	}
@@ -619,5 +648,156 @@ func TestSetup_Fail_InvalidConfig(t *testing.T) {
 		if content := string(contentBytes); content != "# cloud-config\n" {
 			t.Errorf("%v: Expected user-data to be left unchanged, got:\n%s", tc.id, content)
 		}
+	}
+}
+
+func TestSetup_SingleRunCmdBlock(t *testing.T) {
+	mockFS := afero.NewMemMapFs()
+
+	configFile := "/tmp/config.yaml"
+	_ = afero.WriteFile(mockFS, configFile, []byte("exit_node: n\nsubnet_router: n\nhostname: raspberrypi\nauth_key: tskey_1234"), 0644)
+
+	userData := "#cloud-config\n\nruncmd:\n  - echo first\n  - [echo, second]\n\n# locale\nlocale: en_US.UTF-8\n"
+	userDataPath := "/mnt/sdcard/user-data"
+	_ = mockFS.MkdirAll("/mnt/sdcard", 0755)
+	_ = afero.WriteFile(mockFS, userDataPath, []byte(userData), 0644)
+
+	setupDeps := SetupCommand{
+		Fsys:        mockFS,
+		RootChecker: MockRootChecker{ShouldError: false},
+		SystemSearcher: &file.SystemSearcher{
+			Fsys:     mockFS,
+			Searcher: &MockSearcher{},
+		},
+	}
+
+	setupCmd := NewSetupCmd(setupDeps)
+
+	var buf bytes.Buffer
+	setupCmd.SetOut(&buf)
+	setupCmd.SetErr(&buf)
+	setupCmd.SetArgs([]string{"--file", configFile})
+
+	if err := setupCmd.Execute(); err != nil {
+		t.Fatalf("Expected success, but got error: %v", err)
+	}
+
+	contentBytes, _ := afero.ReadFile(mockFS, userDataPath)
+	content := string(contentBytes)
+
+	if got := strings.Count(content, "runcmd:"); got != 1 {
+		t.Errorf("Expected exactly one runcmd block, found %d in:\n%s", got, content)
+	}
+
+	expectedPrefix := "#cloud-config\n\nruncmd:\n  - echo first\n  - [echo, second]\n  - [\"sh\", \"-c\", \"curl"
+	expectedSuffix := "\"--authkey=tskey_1234\"]\n\n# locale\nlocale: en_US.UTF-8\n"
+	if !strings.HasPrefix(content, expectedPrefix) || !strings.HasSuffix(content, expectedSuffix) {
+		t.Errorf("Expected user-data to start with\n%s\nand end with\n%s\ngot:\n%s", expectedPrefix, expectedSuffix, content)
+	}
+}
+
+func TestSetup_Fail_UnmergeableUserData(t *testing.T) {
+	mockFS := afero.NewMemMapFs()
+
+	configFile := "/tmp/config.yaml"
+	_ = afero.WriteFile(mockFS, configFile, []byte("exit_node: n\nsubnet_router: n\nhostname: raspberrypi\nauth_key: tskey_1234"), 0644)
+
+	userData := "#cloud-config\nruncmd:\n  - echo first\n\nruncmd:\n  - echo second\n"
+	userDataPath := "/mnt/sdcard/user-data"
+	_ = mockFS.MkdirAll("/mnt/sdcard", 0755)
+	_ = afero.WriteFile(mockFS, userDataPath, []byte(userData), 0644)
+
+	setupDeps := SetupCommand{
+		Fsys:        mockFS,
+		RootChecker: MockRootChecker{ShouldError: false},
+		SystemSearcher: &file.SystemSearcher{
+			Fsys:     mockFS,
+			Searcher: &MockSearcher{},
+		},
+	}
+
+	setupCmd := NewSetupCmd(setupDeps)
+
+	var buf bytes.Buffer
+	setupCmd.SetOut(&buf)
+	setupCmd.SetErr(&buf)
+	setupCmd.SetArgs([]string{"--file", configFile})
+
+	err := setupCmd.Execute()
+
+	var statusErr ierror.StatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != 65 || !strings.HasPrefix(statusErr.Status, "invalid user-data file: ") {
+		t.Errorf("Execute() returned %v, expected StatusError with code 65 prefixed %q", err, "invalid user-data file: ")
+	}
+
+	contentBytes, _ := afero.ReadFile(mockFS, userDataPath)
+	if content := string(contentBytes); content != userData {
+		t.Errorf("Expected user-data to be left unchanged, got:\n%s", content)
+	}
+}
+
+// MockSwappingFs wraps an afero.Fs so that the file at path is replaced by
+// another one right after it is first opened, simulating a local user who swaps
+// user-data while setup is running.
+type MockSwappingFs struct {
+	afero.Fs
+	path    string
+	swapped bool
+}
+
+func (m *MockSwappingFs) Open(name string) (afero.File, error) {
+	f, err := m.Fs.Open(name)
+	m.swap(name)
+	return f, err
+}
+
+func (m *MockSwappingFs) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
+	f, err := m.Fs.OpenFile(name, flag, perm)
+	m.swap(name)
+	return f, err
+}
+
+func (m *MockSwappingFs) swap(name string) {
+	if name == m.path && !m.swapped {
+		m.swapped = true
+		_ = m.Fs.Remove(name)
+		_ = afero.WriteFile(m.Fs, name, []byte("# swapped\n"), 0644)
+	}
+}
+
+func TestSetup_UserDataSwappedAfterOpen(t *testing.T) {
+	mockFS := afero.NewMemMapFs()
+
+	configFile := "/tmp/config.yaml"
+	_ = afero.WriteFile(mockFS, configFile, []byte("exit_node: n\nsubnet_router: n\nhostname: raspberrypi\nauth_key: tskey_1234"), 0644)
+
+	// The search returns paths with the separators of the OS.
+	userDataPath := filepath.FromSlash("/mnt/sdcard/user-data")
+	_ = mockFS.MkdirAll("/mnt/sdcard", 0755)
+	_ = afero.WriteFile(mockFS, userDataPath, []byte("# cloud-config\n"), 0644)
+
+	setupDeps := SetupCommand{
+		Fsys:        &MockSwappingFs{Fs: mockFS, path: userDataPath},
+		RootChecker: MockRootChecker{ShouldError: false},
+		SystemSearcher: &file.SystemSearcher{
+			Fsys:     mockFS,
+			Searcher: &MockSearcher{},
+		},
+	}
+
+	setupCmd := NewSetupCmd(setupDeps)
+
+	var buf bytes.Buffer
+	setupCmd.SetOut(&buf)
+	setupCmd.SetErr(&buf)
+	setupCmd.SetArgs([]string{"--file", configFile})
+
+	if err := setupCmd.Execute(); err != nil {
+		t.Fatalf("Expected success, but got error: %v", err)
+	}
+
+	contentBytes, _ := afero.ReadFile(mockFS, userDataPath)
+	if content := string(contentBytes); content != "# swapped\n" {
+		t.Errorf("Expected the swapped-in file to be left unchanged, got:\n%s", content)
 	}
 }

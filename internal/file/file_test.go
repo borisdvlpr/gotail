@@ -74,6 +74,99 @@ func TestGetFilePath(t *testing.T) {
 	}
 }
 
+// MockFileModeFs wraps an afero.Fs so that files opened through OpenFile report
+// the given mode, simulating special files such as FIFOs.
+type MockFileModeFs struct {
+	afero.Fs
+	mode os.FileMode
+}
+
+func (m MockFileModeFs) OpenFile(name string, flag int, perm os.FileMode) (afero.File, error) {
+	f, err := m.Fs.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+	return mockModeFile{f, m.mode}, nil
+}
+
+type mockModeFile struct {
+	afero.File
+	mode os.FileMode
+}
+
+func (m mockModeFile) Stat() (os.FileInfo, error) {
+	info, err := m.File.Stat()
+	return mockModeInfo{info, m.mode}, err
+}
+
+type mockModeInfo struct {
+	os.FileInfo
+	mode os.FileMode
+}
+
+func (m mockModeInfo) Mode() os.FileMode { return m.mode }
+
+type OpenUserDataTestCase struct {
+	id          string
+	missing     bool
+	size        int
+	mode        os.FileMode
+	expectError bool
+}
+
+func TestOpenUserData(t *testing.T) {
+	path := filepath.FromSlash("/mnt/sdcard/user-data")
+
+	testCases := []OpenUserDataTestCase{
+		{
+			id:   "at_size_limit",
+			size: maxUserDataSize,
+			mode: 0644,
+		},
+		{
+			id:          "over_size_limit",
+			size:        maxUserDataSize + 1,
+			mode:        0644,
+			expectError: true,
+		},
+		{
+			id:          "fifo",
+			mode:        os.ModeNamedPipe | 0644,
+			expectError: true,
+		},
+		{
+			id:          "missing",
+			missing:     true,
+			expectError: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		memFs := afero.NewMemMapFs()
+		if !tc.missing {
+			if err := afero.WriteFile(memFs, path, make([]byte, tc.size), 0644); err != nil {
+				t.Fatalf("%v: failed to create test file: %v", tc.id, err)
+			}
+		}
+
+		f, err := OpenUserData(MockFileModeFs{Fs: memFs, mode: tc.mode}, path)
+
+		if tc.expectError {
+			if err == nil {
+				t.Errorf("%v: OpenUserData() returned no error, expected one", tc.id)
+			}
+			continue
+		}
+
+		if err != nil {
+			t.Errorf("%v: OpenUserData() returned error %v, expected none", tc.id, err)
+			continue
+		}
+
+		f.Close()
+	}
+}
+
 type SearchVolumesTestCase struct {
 	id           string
 	unreadable   string

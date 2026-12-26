@@ -19,6 +19,9 @@ import (
 
 var errFound = errors.New("file found")
 
+// maxUserDataSize is far above the size of any real user-data file.
+const maxUserDataSize = 1 << 20 // 1 MiB
+
 // DriveSearcher is the platform-specific strategy for locating a file across
 // the drives or mountpoints visible on the current OS. Each platform provides
 // its own implementation via NewSystemSearcher; an unsupported operating system
@@ -75,6 +78,28 @@ func GetFilePath(fsys afero.Fs, rootDir string, fileName string) (string, error)
 	}
 
 	return foundPath, nil
+}
+
+// OpenUserData opens the user-data file at path for reading and writing. Both must
+// go through the returned handle: opening path again could reach another file if it
+// was replaced in between. Where symlinks exist, openFlags makes opening one fail.
+func OpenUserData(fsys afero.Fs, path string) (afero.File, error) {
+	f, err := fsys.OpenFile(path, os.O_RDWR|openFlags, 0)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	info, err := f.Stat()
+	if err == nil && (!info.Mode().IsRegular() || info.Size() > maxUserDataSize) {
+		err = errors.New("not a regular file of at most 1 MiB")
+	}
+
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return f, nil
 }
 
 // FindUserData searches for the cloud-init configuration file on the current system.

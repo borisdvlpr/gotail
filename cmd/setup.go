@@ -3,18 +3,18 @@ package cmd
 import (
 	"bufio"
 	"fmt"
-	"os"
+	"io"
 
+	"github.com/borisdvlpr/gotail/internal/cloudinit"
 	"github.com/borisdvlpr/gotail/internal/config"
 	ierror "github.com/borisdvlpr/gotail/internal/error"
 	"github.com/borisdvlpr/gotail/internal/file"
-	"github.com/borisdvlpr/gotail/internal/format"
 	"github.com/borisdvlpr/gotail/internal/input"
 	"github.com/borisdvlpr/gotail/internal/system"
 	"github.com/spf13/afero"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // SetupCommand holds all external system interfaces required by the setup
@@ -33,7 +33,7 @@ func NewSetupCmd(deps SetupCommand) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Setup Tailscale on a new device",
-		RunE: func(cmd *cobra.Command, args []string) (err error) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			flags := []string{"tailscale", "up", "--ssh"}
 			runcmds := [][]string{
 				{"sh", "-c", "curl -fsSL https://tailscale.com/install.sh | sh"},
@@ -153,33 +153,31 @@ func NewSetupCmd(deps SetupCommand) *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout(), "Adding Tailscale to 'user-data' file.")
 
-			initConfig := []string{"\nruncmd:\n"}
-			for _, rc := range runcmds {
-				initConfig = append(initConfig, "  - "+format.BuildRunCmd(rc)+"\n")
-			}
-
-			initFile, err := deps.Fsys.OpenFile(filePath, os.O_APPEND|os.O_WRONLY, 0644)
+			userDataFile, err := file.OpenUserData(deps.Fsys, filePath)
 			if err != nil {
 				status := fmt.Sprintf("cannot open user-data file: %s", err)
 				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
 			}
+			defer userDataFile.Close()
 
-			defer func() {
-				if closeErr := initFile.Close(); closeErr != nil && err == nil {
-					status := fmt.Sprintf("failed to close file: %s", closeErr)
-					err = ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
-				}
-			}()
-
-			writer := bufio.NewWriter(initFile)
-			for _, conf := range initConfig {
-				if _, err = writer.WriteString(conf); err != nil {
-					status := fmt.Sprintf("cannot write to user-data file: %s", err)
-					return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
-				}
+			userData, err := io.ReadAll(userDataFile)
+			if err != nil {
+				status := fmt.Sprintf("cannot read user-data file: %s", err)
+				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
 			}
 
-			if err = writer.Flush(); err != nil {
+			userData, err = cloudinit.AddRunCmds(userData, runcmds)
+			if err != nil {
+				status := fmt.Sprintf("invalid user-data file: %s", err)
+				return ierror.StatusError{Status: status, StatusCode: 65} // EX_DATAERR
+			}
+
+			// AddRunCmds only adds text, so this overwrites all of the old content.
+			_, err = userDataFile.WriteAt(userData, 0)
+			if err == nil {
+				err = userDataFile.Close()
+			}
+			if err != nil {
 				status := fmt.Sprintf("cannot write to user-data file: %s", err)
 				return ierror.StatusError{Status: status, StatusCode: 74} // EX_IOERR
 			}
