@@ -95,13 +95,5 @@ winget:
           name: winget-pkgs
           branch: master
 
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^ci"
-      - "^chore"
-      - "^docs"
-      - "^refactor"
-      - "^style"
-      - "^test"
+# No changelog section: the release workflow passes the notes with --release-notes.
+# Do not add "changelog: disable: true", because it also ignores that file.
