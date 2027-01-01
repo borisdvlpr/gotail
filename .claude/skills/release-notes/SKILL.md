@@ -12,7 +12,6 @@ allowed-tools:
   - Bash(git log *)
   - Bash(git show *)
   - Bash(git diff *)
-  - Bash(git-cliff *)
   - Bash(gh pr view *)
 ---
 
@@ -38,17 +37,25 @@ The code is the authority. If a description and the diff disagree, follow the di
 
 ## 3. Choose the version
 
-Use `$ARGUMENTS` if given, otherwise `git-cliff --bumped-version`. Stop if that tag exists.
+Use `$ARGUMENTS` if given, otherwise bump `<last>` by the commit types since it: major for a breaking change (`!` or a `BREAKING CHANGE:` footer), minor for a `feat`, patch for anything else. Stop if that tag exists.
 
-`git-cliff` only sees commit types. If the diff shows more than the version suggests, tell me and recommend another version. Examples: a new flag in a patch release, or input that used to work and is now rejected.
+Commit types can understate a change. If the diff shows more than the version suggests, tell me and recommend another version. Examples: a new flag in a patch release, or input that used to work and is now rejected.
 
 ## 4. Create the section
 
-If `CHANGELOG.md` has no section for this version, run `git-cliff --unreleased --tag <version> --prepend CHANGELOG.md`. If it has one, edit that section instead: running the command again adds a duplicate.
+If `CHANGELOG.md` has no section for this version, add one directly below `# Changelog`, with today's date. If it has one, edit that section instead.
 
-## 5. Rewrite it
+```md
+## [X.Y.Z] - YYYY-MM-DD
 
-Keep the `## [x.y.z] - date` heading and the `[All changes]` link exactly as generated. Replace everything between them:
+[All changes](https://github.com/borisdvlpr/gotail/compare/<last>...vX.Y.Z)
+```
+
+The heading has no `v`. `release.yaml` finds the notes by `## [X.Y.Z]`, and the release fails without them.
+
+## 5. Write it
+
+Keep the heading and the `[All changes]` link in exactly that format. Write everything between them:
 
 1. One or two sentences on what this release means for someone who uses gotail.
 2. `### Upgrade notes`, only if someone must act or could be surprised: changed defaults, stricter validation, changed exit codes or output.
